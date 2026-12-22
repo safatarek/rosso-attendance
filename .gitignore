@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+.env*
+.DS_Store
+*.keystore
+*.jks
+ios/App/build/
+ios/App/Pods/
+ios/DerivedData/
+ios/App/App/public/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/public/

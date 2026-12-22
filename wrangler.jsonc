@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rosso-attendance",
+  "main": "src/server/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // Pages live after the #, so a missing file must be a real 404, never the home page.
+    "not_found_handling": "none",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    // database_id is filled in when the real database is created (docs/LAUNCH.md).
+    { "binding": "DB", "database_name": "rosso", "database_id": "local", "migrations_dir": "migrations" }
+  ],
+  "triggers": { "crons": ["15 1 * * *"] },
+  "observability": { "enabled": true }
+}

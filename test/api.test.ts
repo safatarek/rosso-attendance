@@ -109,6 +109,17 @@ describe("Rosso attendance API", () => {
     expect(rows).toMatch(/"distance_m":null,"accuracy_m":null/);
   });
 
+  it("says 'here now' only while the phone confirms it, and counts nothing after that", async () => {
+    const p = await call("POST", "/people", person({ name: "Omar" }), owner);
+    const omar = await join(p.body.code);
+    await call("POST", "/me", { consent: true }, omar);
+    const t = Date.now();
+    await send(omar, [inside(t - 32 * MIN), inside(t - 2 * MIN)]);
+    expect(await hoursOf(p.body.id)).toMatchObject({ here: true, total: 30 * MIN });
+    await send(omar, [{ at: t - MIN, kind: "blocked", detail: "permission" }]);
+    expect(await hoursOf(p.body.id)).toMatchObject({ here: false, total: 30 * MIN });
+  });
+
   it("corrects a phone whose clock is two hours wrong", async () => {
     const wrong = 120 * MIN;
     await send(hany, [inside(now - 10 * MIN + wrong), inside(now - 5 * MIN + wrong)], Date.now() + wrong);

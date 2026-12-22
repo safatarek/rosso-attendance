@@ -59,9 +59,9 @@ describe("shifts from signals", () => {
     expect([x!.end, x!.open, x!.reason]).toEqual([t("11:00"), false, "silent"]);
   });
 
-  it("an open shift counts up to now while the phone is reporting", () => {
+  it("an open shift counts up to the last moment the phone confirmed, never past it", () => {
     const [s] = settle(buildShifts(beats("10:00", "11:00"), R), R, t("11:04"));
-    expect([s!.open, s!.end]).toEqual([true, t("11:04")]);
+    expect([s!.open, s!.end]).toEqual([true, t("11:00")]);
   });
 
   it("driving past is not a shift", () => {
@@ -101,7 +101,7 @@ describe("corrections", () => {
   it("correcting the start of a shift that is still running keeps it running", () => {
     const live = settle(buildShifts(beats("11:00", "12:00"), R), R, t("12:01"));
     expect(applyAdjustments(live, [{ kind: "add", from: t("09:00"), to: t("11:00") }]))
-      .toMatchObject([{ start: t("09:00"), end: t("12:01"), open: true }]);
+      .toMatchObject([{ start: t("09:00"), end: t("12:00"), open: true }]);
   });
 });
 

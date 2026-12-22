@@ -66,12 +66,14 @@ export function buildShifts(signals: Signal[], rules: Rules): Shift[] {
   return done;
 }
 
-/** Brings stored shifts up to "now": an open one runs to now, unless its phone went silent. */
+/**
+ * Closes an unfinished shift whose phone has been silent too long. Until then it counts only up to
+ * the last moment the phone confirmed, so hours never include time nobody can vouch for.
+ */
 export function settle(shifts: Shift[], rules: Rules, now: number): Shift[] {
   return shifts
     .map((s): Shift => {
-      if (!s.open) return s;
-      if (now - s.end <= rules.silenceMin * MIN) return { ...s, end: Math.max(now, s.start) };
+      if (!s.open || now - s.end <= rules.silenceMin * MIN) return s;
       return { ...s, open: false, reason: "silent" };
     })
     .filter((s) => s.open || s.reason === "silent" || s.end - s.start >= rules.minStayMin * MIN);
@@ -112,12 +114,31 @@ export function applyAdjustments(shifts: Shift[], adjustments: Adjustment[]): Sh
   return out;
 }
 
+// Clocks only ever change on a quarter hour, so one lookup serves the whole quarter. A month of
+// hours for the team asks thousands of times, and the lookup is slow.
+const QUARTER = 15 * MIN;
+const formats = new Map<string, Intl.DateTimeFormat>();
+const offsets = new Map<string, number>();
+
 /** Minutes east of UTC for a zone at an instant. Handles Egypt's summer time. */
-function offsetMin(tz: string, at: number): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
+function offsetMin(tz: string, instant: number): number {
+  const at = Math.floor(instant / QUARTER) * QUARTER;
+  const key = `${tz} ${at}`;
+  const known = offsets.get(key);
+  if (known !== undefined) return known;
+  if (offsets.size > 20_000) offsets.clear();
+  const offset = lookUpOffset(tz, at);
+  offsets.set(key, offset);
+  return offset;
+}
+
+function lookUpOffset(tz: string, at: number): number {
+  const format = formats.get(tz) ?? new Intl.DateTimeFormat("en-US", {
     timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit",
-  }).formatToParts(at);
+  });
+  formats.set(tz, format);
+  const parts = format.formatToParts(at);
   const g = (t: string) => Number(parts.find((p) => p.type === t)!.value);
   const asUtc = Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute"), g("second"));
   return Math.round((asUtc - Math.floor(at / 1000) * 1000) / MIN);

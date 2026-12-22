@@ -10,7 +10,8 @@
     "db:local": "wrangler d1 migrations apply rosso --local",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "demo": "node scripts/demo.mjs"
+    "demo": "node scripts/demo.mjs",
+    "native": "node scripts/native.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",

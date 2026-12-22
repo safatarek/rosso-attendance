@@ -109,7 +109,8 @@ function PersonHours({ person, label, canEdit, onClose, onChanged }: {
           {person.shifts.filter((s) => s.day === d).map((s) => (
             <div key={s.start} className="shift">
               <p>
-                {showTime(s.start)} – {s.open ? "now" : showTime(s.end)}
+                {showTime(s.start)} – {s.open && person.here ? "now" : showTime(s.end)}
+                {s.open && !person.here && " (no signal since)"}
                 {s.corrected && <span className="tag">Corrected</span>}
               </p>
               {canEdit && <button className="quiet" onClick={() => edit(s)}>Edit</button>}
@@ -204,9 +205,9 @@ function download(h: Hours) {
   for (const p of h.people)
     for (const s of p.shifts)
       rows.push([
-        p.name, p.title, s.day, toField(s.start).replace("T", " "), s.open ? "still at work" : toField(s.end).replace("T", " "),
+        p.name, p.title, s.day, toField(s.start).replace("T", " "), s.open && p.here ? "still at work" : toField(s.end).replace("T", " "),
         ((s.end - s.start) / 3_600_000).toFixed(2),
-        [s.corrected && "corrected", s.reason === "silent" && "phone went quiet"].filter(Boolean).join(", "),
+        [s.corrected && "corrected", (s.reason === "silent" || (s.open && !p.here)) && "phone went quiet"].filter(Boolean).join(", "),
       ]);
   const url = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
   const a = Object.assign(document.createElement("a"), { href: url, download: `rosso-hours-${h.from}-to-${h.to}.csv` });

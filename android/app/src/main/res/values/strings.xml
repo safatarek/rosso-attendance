@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Rosso</string>
+    <string name="title_activity_main">Rosso</string>
+    <string name="package_name">com.rossoautoservice.attendance</string>
+    <string name="custom_url_scheme">com.rossoautoservice.attendance</string>
+</resources>

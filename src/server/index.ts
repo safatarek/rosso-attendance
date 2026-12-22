@@ -176,19 +176,20 @@ app.get("/me", async (c) => {
   const a = c.get("actor");
   const now = Date.now();
   const [place, settings, open] = await Promise.all([getPlace(c.env), getSettings(c.env), openShift(c.env, p.id)]);
+  const status = p.tracked ? statusOf(p, open ?? undefined, settings, now) : null;
   let today: { start: number; end: number | null }[] | null = null;
   if (p.tracked && can(a, "self.times")) {
     const d = workDayOf(now, TIME_ZONE, settings.dayStartHour);
     const from = instantOf(d, settings.dayStartHour * 60, TIME_ZONE);
     const mine = (await shiftsBetween(c.env, from, from + 86_400_000, p.id)).get(p.id);
-    today = (mine?.shifts ?? []).map((s) => ({ start: s.start, end: s.open ? null : s.end }));
+    // "Now" only while the phone confirms it. Otherwise the last time it did.
+    today = (mine?.shifts ?? []).map((s) => ({ start: s.start, end: s.open && status === "in" ? null : s.end }));
   }
   return c.json({
     id: p.id, name: p.name, role: p.role, powers: a.powers, lang: p.lang, tracked: p.tracked === 1,
     consented: p.consent_at !== null, hasPassword: p.password !== null, username: p.username,
     device: c.get("login").kind,
-    status: p.tracked ? statusOf(p, open ?? undefined, settings, now) : null,
-    today, place, heartbeatMin: settings.heartbeatMin,
+    status, today, place, heartbeatMin: settings.heartbeatMin,
   });
 });
 
@@ -282,8 +283,7 @@ app.get("/hours", async (c) => {
   const lo = instantOf(from, s.dayStartHour * 60, TIME_ZONE);
   const hi = instantOf(addDays(to, 1), s.dayStartHour * 60, TIME_ZONE);
   const [people, by] = await Promise.all([
-    c.env.DB.prepare("SELECT id, name, title, active FROM people WHERE tracked = 1 OR id IN (SELECT person_id FROM shifts) ORDER BY name COLLATE NOCASE")
-      .all<{ id: string; name: string; title: string; active: number }>(),
+    c.env.DB.prepare("SELECT * FROM people WHERE tracked = 1 OR id IN (SELECT person_id FROM shifts) ORDER BY name COLLATE NOCASE").all<PersonRow>(),
     shiftsBetween(c.env, lo, hi),
   ]);
   return c.json({
@@ -294,8 +294,11 @@ app.get("/hours", async (c) => {
         const x = by.get(p.id) ?? { shifts: [], adjustments: [] };
         const clipped = x.shifts.map((q) => ({ ...q, start: Math.max(q.start, lo), end: Math.min(q.end, hi) }));
         const days = Object.fromEntries(perDay(clipped, TIME_ZONE, s.dayStartHour));
+        const running = x.shifts.find((q) => q.open);
         return {
           id: p.id, name: p.name, title: p.title, days,
+          // An unfinished shift whose phone is quiet or has location off is not "until now".
+          here: running !== undefined && statusOf(p, { end_at: running.end }, s, Date.now()) === "in",
           total: Object.values(days).reduce((a, b) => a + b, 0),
           shifts: x.shifts.map((q) => ({ ...q, day: workDayOf(Math.max(q.start, lo), TIME_ZONE, s.dayStartHour) })),
           corrections: groupCorrections(x.adjustments),

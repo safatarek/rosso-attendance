@@ -107,7 +107,8 @@ function Shell({ me, reload, signOut }: { me: Me; reload: () => void; signOut: (
     return () => removeEventListener("hashchange", go);
   });
   const go = (t: Tab) => (location.hash = `/${t}`);
-  useEffect(() => document.querySelector(".top a[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" }), [tab]);
+  // Braces matter: newer browsers return a promise here, and React would try to call it on the next tab.
+  useEffect(() => { document.querySelector(".top a[aria-current]")?.scrollIntoView({ block: "nearest", inline: "center" }); }, [tab]);
   const { t, flip } = useLang();
 
   // Someone with nothing but their own attendance gets one screen and no menus.

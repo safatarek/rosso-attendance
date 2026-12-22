@@ -89,7 +89,7 @@ function NativeHome({ me, reload }: { me: Me; reload: () => void }) {
   const { status, setStatus } = useNativeTracker(me);
   const { busy, run } = useAction();
   // The server knows more once a waiting signal has gone out, so ask again then too.
-  useEffect(reload, [status?.inside, status?.queued]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { reload(); }, [status?.inside, status?.queued]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const inside = status?.inside;
   if (!status) return <Presence state="finding" title={t.findingTitle} body={t.findingBody} me={me} />;

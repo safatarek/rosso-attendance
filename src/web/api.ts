@@ -12,7 +12,7 @@ export type Me = {
 export type BoardPerson = { id: string; name: string; title: string; status: Status; detail: string | null; lastAt?: number | null; shifts?: Shift[] };
 export type Board = { place: Place; now: number; times: boolean; from?: number; to?: number; people: BoardPerson[] };
 export type Correction = { batch: string; by: string; at: number; reason: string; undone: boolean; parts: { kind: "add" | "remove"; from: number; to: number }[] };
-export type HoursPerson = { id: string; name: string; title: string; total: number; days: Record<string, number>; shifts: (Shift & { day: string })[]; corrections: Correction[] };
+export type HoursPerson = { id: string; name: string; title: string; here: boolean; total: number; days: Record<string, number>; shifts: (Shift & { day: string })[]; corrections: Correction[] };
 export type Person = {
   id: string; name: string; title: string; phone: string; role: Role; powers: Power[]; tracked: boolean; lang: "ar" | "en";
   active: boolean; consented: boolean; device: string | null; waiting: boolean; editable: boolean; me: boolean;

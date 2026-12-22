@@ -103,6 +103,7 @@ function NativeHome({ me, reload }: { me: Me; reload: () => void }) {
           <li>{platform === "ios" ? t.permIos1 : t.permAndroid1}</li>
           <li>{platform === "ios" ? t.permIos2 : t.permAndroid2}</li>
         </ol>
+        {platform === "ios" && <p>{t.permIosLater}</p>}
         <button className="primary big" disabled={busy} onClick={() => run(async () => setStatus(await Tracker.askPermission()))}>{t.allow}</button>
       </main>
     );
@@ -131,6 +132,13 @@ function NativeHome({ me, reload }: { me: Me; reload: () => void }) {
           <strong>{t.batteryTitle}</strong>
           <p>{t.batteryBody}</p>
           <button onClick={() => void Tracker.askBattery()}>{t.batteryButton}</button>
+        </div>
+      )}
+      {!status.batteryLimited && status.unusedLimited && (
+        <div className="note">
+          <strong>{t.unusedTitle}</strong>
+          <p>{t.unusedBody}</p>
+          <button onClick={() => void Tracker.askUnused()}>{t.unusedButton}</button>
         </div>
       )}
     </Presence>

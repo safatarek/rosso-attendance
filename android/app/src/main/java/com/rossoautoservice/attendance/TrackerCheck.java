@@ -39,7 +39,7 @@ public final class TrackerCheck extends JobService {
         TrackerCore core = TrackerCore.get(this);
         if (!core.running() || TrackerService.alive) return false;
         core.checkBlocked();
-        if (!core.precise() || !core.hasBackground()) return false;
+        if (!core.permitted()) return false;
         cancel = new CancellationSignal();
         look(core, new ArrayDeque<>(Arrays.asList(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER)), job);
         return true;

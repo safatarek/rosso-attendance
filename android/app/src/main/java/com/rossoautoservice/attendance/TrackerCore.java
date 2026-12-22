@@ -140,7 +140,7 @@ final class TrackerCore {
             return;
         }
         store.edit().remove("blocked").apply();
-        if (hasBackground()) watchBubble();
+        watchBubble();
         TrackerCheck.schedule(app);
         if ("in".equals(state())) setAlarm(); // a restart clears alarms
         wake();
@@ -149,7 +149,7 @@ final class TrackerCore {
 
     /** Runs the service, which finds out where the phone is and stops itself again if it is away. */
     void wake() {
-        if (!running() || !precise()) return;
+        if (!running() || !permitted()) return;
         try {
             ContextCompat.startForegroundService(app, new Intent(app, TrackerService.class));
         } catch (IllegalStateException e) {
@@ -161,6 +161,7 @@ final class TrackerCore {
     boolean granted(String permission) {
         return ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED;
     }
+    boolean permitted() { return precise() && hasBackground(); }
     boolean precise() { return granted(Manifest.permission.ACCESS_FINE_LOCATION); }
     boolean hasBackground() {
         return Build.VERSION.SDK_INT < 29 ? precise() : granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION);
@@ -171,6 +172,8 @@ final class TrackerCore {
     private String blockedBy() {
         if (!granted(Manifest.permission.ACCESS_COARSE_LOCATION)) return "permission";
         if (!precise()) return "imprecise";
+        // Enough while the app is on screen, but it would miss tomorrow's arrival without a word.
+        if (!hasBackground()) return "whileUsing";
         android.location.LocationManager lm = app.getSystemService(android.location.LocationManager.class);
         return (Build.VERSION.SDK_INT < 28 || lm.isLocationEnabled()) ? null : "permission";
     }
@@ -232,6 +235,11 @@ final class TrackerCore {
     }
 
     void onFix(Location fix) {
+        String why = blockedBy();
+        if (why != null) {
+            block(why);
+            return;
+        }
         boolean fake = Build.VERSION.SDK_INT >= 31 ? fix.isMock() : fix.isFromMockProvider();
         if (fake && !BuildConfig.DEBUG) {
             block("mock");

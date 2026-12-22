@@ -80,7 +80,7 @@ public final class TrackerService extends Service implements LocationListener {
     @SuppressLint("MissingPermission")
     private void tick() {
         if (!core.running()) { stopSelf(); return; }
-        if (!core.precise()) { core.begin(); stopSelf(); return; }
+        if (!core.permitted()) { core.begin(); stopSelf(); return; }
 
         long now = System.currentTimeMillis(), running = now - startedAt;
         boolean away = "out".equals(core.state());

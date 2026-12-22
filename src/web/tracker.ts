@@ -10,6 +10,8 @@ export type TrackerStatus = {
   queued: number;
   /** Android only: whether the system may put the app to sleep. */
   batteryLimited: boolean;
+  /** Android only: permission will be taken away if the app is not opened for months. */
+  unusedLimited?: boolean;
 };
 
 export type TrackerConfig = { apiBase: string; lat: number; lng: number; radiusM: number; heartbeatMin: number; title: string; text: string };
@@ -22,6 +24,7 @@ export interface RossoTracker {
   status(): Promise<TrackerStatus>;
   askPermission(): Promise<TrackerStatus>;
   askBattery(): Promise<void>;
+  askUnused(): Promise<void>;
   openSettings(): Promise<void>;
   addListener(event: "change", fn: () => void): Promise<PluginListenerHandle>;
 }

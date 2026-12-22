@@ -10,7 +10,8 @@ const HOUR = 3_600_000;
 
 function explain(p: BoardPerson, now: number): string | null {
   if (p.status === "blocked")
-    return p.detail === "mock" ? "A fake-location app is on" : p.detail === "imprecise" ? "Phone shares a rough area only" : "Location was turned off on the phone";
+    return p.detail === "mock" ? "A fake-location app is on" : p.detail === "imprecise" ? "Phone shares a rough area only"
+      : p.detail === "whileUsing" ? "Location only works while the app is open" : "Location was turned off on the phone";
   if (p.lastAt && (p.status === "silent" || now - p.lastAt > 36 * HOUR)) return `Last heard from ${showAgo(p.lastAt, now)}`;
   return null;
 }

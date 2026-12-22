@@ -7,6 +7,11 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.util.Log;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.IntentCompat;
+import androidx.core.content.PackageManagerCompat;
+import androidx.core.content.UnusedAppRestrictionsConstants;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -14,6 +19,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import com.google.common.util.concurrent.ListenableFuture;
+import java.util.concurrent.ExecutionException;
 import org.json.JSONObject;
 
 @CapacitorPlugin(
@@ -27,11 +34,16 @@ import org.json.JSONObject;
 public class RossoTrackerPlugin extends Plugin {
 
     private TrackerCore core;
+    /** Between the questions the answer is not complete, so nothing is judged yet. */
+    private boolean asking = false;
+    /** Android takes permissions away from apps nobody opens for months, and this one needs no opening. */
+    private boolean unusedLimited = false;
 
     @Override
     public void load() {
         core = TrackerCore.get(getContext());
         core.listen(() -> notifyListeners("change", new JSObject()));
+        readUnusedLimit();
     }
 
     @PluginMethod
@@ -73,12 +85,14 @@ public class RossoTrackerPlugin extends Plugin {
             .put("running", core.running())
             .put("inside", state == null ? JSONObject.NULL : (Object) state.equals("in"))
             .put("queued", core.queued())
+            .put("unusedLimited", unusedLimited)
             .put("batteryLimited", !power.isIgnoringBatteryOptimizations(getContext().getPackageName())));
     }
 
     // Android wants these one at a time: location first, then "all the time", then the notice.
     @PluginMethod
     public void askPermission(PluginCall call) {
+        asking = true;
         requestPermissionForAlias("location", call, "locationAnswered");
     }
 
@@ -97,6 +111,7 @@ public class RossoTrackerPlugin extends Plugin {
 
     @PermissionCallback
     private void allAnswered(PluginCall call) {
+        asking = false;
         core.begin();
         status(call);
     }
@@ -120,7 +135,33 @@ public class RossoTrackerPlugin extends Plugin {
     @Override
     protected void handleOnResume() {
         // Coming back from Settings is when a permission has most likely changed.
-        core.begin();
+        if (!asking) core.begin();
+        readUnusedLimit();
         notifyListeners("change", new JSObject());
+    }
+
+    private void readUnusedLimit() {
+        ListenableFuture<Integer> answer = PackageManagerCompat.getUnusedAppRestrictionsStatus(getContext());
+        answer.addListener(() -> {
+            try {
+                int status = answer.get();
+                boolean now = status == UnusedAppRestrictionsConstants.API_30_BACKPORT
+                    || status == UnusedAppRestrictionsConstants.API_30 || status == UnusedAppRestrictionsConstants.API_31;
+                if (now != unusedLimited) {
+                    unusedLimited = now;
+                    notifyListeners("change", new JSObject());
+                }
+            } catch (ExecutionException | InterruptedException e) {
+                Log.w(TrackerCore.TAG, "Could not read the unused-app setting", e);
+            }
+        }, ContextCompat.getMainExecutor(getContext()));
+    }
+
+    @PluginMethod
+    public void askUnused(PluginCall call) {
+        String app = getContext().getPackageName();
+        // Android only accepts this screen when it is opened for a result.
+        getActivity().startActivityForResult(IntentCompat.createManageUnusedAppRestrictionsIntent(getContext(), app), 7301);
+        call.resolve();
     }
 }

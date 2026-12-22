@@ -109,7 +109,7 @@ final class Tracker: NSObject, CLLocationManagerDelegate {
     }
 
     private func begin() {
-        guard let config, permission != .notDetermined else { return }
+        guard let config, permission != .notDetermined, onAnswer == nil else { return }
         if let problem = whyBlocked() {
             setContinuous(false)
             if blocked != problem {
@@ -143,6 +143,8 @@ final class Tracker: NSObject, CLLocationManagerDelegate {
     private func whyBlocked() -> String? {
         switch permission {
         case .denied, .restricted: return "permission"
+        // Enough while the app is on screen, but it would miss tomorrow's arrival without a word.
+        case .authorizedWhenInUse: return "whileUsing"
         default: return precise ? nil : "imprecise"
         }
     }
@@ -181,7 +183,8 @@ final class Tracker: NSObject, CLLocationManagerDelegate {
     // MARK: Deciding
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let config, let fix = locations.last, fix.horizontalAccuracy >= 0,
+        // A position can still arrive after the permission was lowered. It must not check anyone in.
+        guard let config, whyBlocked() == nil, let fix = locations.last, fix.horizontalAccuracy >= 0,
               abs(fix.timestamp.timeIntervalSinceNow) < 60 else { return }
         lastFix = Date()
         #if !targetEnvironment(simulator)
@@ -305,8 +308,10 @@ final class Tracker: NSObject, CLLocationManagerDelegate {
 
     private func answered() {
         NotificationCenter.default.removeObserver(self, name: UIApplication.didBecomeActiveNotification, object: nil)
-        onAnswer?()
+        let done = onAnswer
         onAnswer = nil
+        if running { begin() }
+        done?()
     }
 
     // MARK: Sending

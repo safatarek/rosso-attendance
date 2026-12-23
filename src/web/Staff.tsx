@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { classify, distanceM } from "../shared/geo";
 import { api, API_BASE, ApiError, type Me } from "./api";
 import { useLang } from "./i18n";
@@ -13,10 +13,10 @@ export function Consent({ onDone }: { onDone: () => void }) {
       <Wordmark />
       <h1>{t.consentTitle}</h1>
       <ul className="facts">
-        <li>{t.consentIn}</li>
-        <li>{t.consentAway}</li>
+        <li>{isNative ? t.consentIn : t.consentTapIn}</li>
+        <li>{isNative ? t.consentAway : t.consentTapAway}</li>
         <li>{t.consentWho}</li>
-        <li>{t.consentAlways}</li>
+        {isNative && <li>{t.consentAlways}</li>}
       </ul>
       <Problem>{error}</Problem>
       <button className="primary big" disabled={busy} onClick={() => run(async () => { await api("POST", "/me", { consent: true }); onDone(); })}>
@@ -48,36 +48,6 @@ function useNativeTracker(me: Me) {
     }).then(read);
   }, [lat, lng, radiusM, me.heartbeatMin, t.inTitle, status?.permission, read]);
   return { status, setStatus };
-}
-
-type Seen = "in" | "out" | "finding" | "denied" | "phone";
-/** In a browser the best that can be done: check in while this page is open. */
-function useWebTracker(me: Me, reload: () => void): Seen {
-  const [seen, setSeen] = useState<Seen>("finding");
-  const sent = useRef({ kind: "", at: 0 });
-  useEffect(() => {
-    if (!navigator.geolocation) return setSeen("denied");
-    const id = navigator.geolocation.watchPosition(
-      ({ coords, timestamp }) => {
-        const { latitude: lat, longitude: lng, accuracy } = coords;
-        const kind = classify(distanceM(lat, lng, me.place.lat, me.place.lng), accuracy, me.place.radiusM);
-        if (kind === "unsure") return;
-        setSeen(kind);
-        const due = kind === "in" ? me.heartbeatMin * 60_000 : 6 * 3_600_000;
-        if (kind === sent.current.kind && Date.now() - sent.current.at < due) return;
-        sent.current = { kind, at: Date.now() };
-        const signal = kind === "in" ? { at: timestamp, kind, lat, lng, accuracy } : { at: timestamp, kind };
-        api("POST", "/signals", { sentAt: Date.now(), signals: [signal] }).then(reload, (e) => {
-          sent.current = { kind: "", at: 0 };
-          if (e instanceof ApiError && e.status === 409) setSeen("phone");
-        });
-      },
-      (e) => e.code === e.PERMISSION_DENIED && setSeen("denied"),
-      { enableHighAccuracy: true, maximumAge: 30_000 },
-    );
-    return () => navigator.geolocation.clearWatch(id);
-  }, [me.place.lat, me.place.lng, me.place.radiusM, me.heartbeatMin]);
-  return seen;
 }
 
 export function StaffHome({ me, reload }: { me: Me; reload: () => void }) {
@@ -145,19 +115,54 @@ function NativeHome({ me, reload }: { me: Me; reload: () => void }) {
   );
 }
 
+const locate = () =>
+  new Promise<GeolocationPosition>((ok, no) =>
+    navigator.geolocation.getCurrentPosition(ok, no, { enableHighAccuracy: true, maximumAge: 0, timeout: 20_000 }));
+
+/** A website cannot follow a phone that has closed it, so on the web arriving and leaving are taps. */
 function WebHome({ me, reload }: { me: Me; reload: () => void }) {
   const { t } = useLang();
-  const seen = useWebTracker(me, reload);
-  if (seen === "phone")
-    return <Presence state={me.status === "in" ? "in" : "out"} title={me.status === "in" ? t.inTitle : t.outTitle} body={t.phoneHasIt} me={me} />;
-  if (seen === "denied") return <Presence state="problem" title={t.problemTitle} body={t.fixDenied} me={me} />;
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const inside = me.status === "in";
+
+  async function tap() {
+    setBusy(true);
+    setNote("");
+    try {
+      let coords: GeolocationCoordinates | null = null;
+      let refused = false;
+      try {
+        coords = (await locate()).coords;
+      } catch (e) {
+        refused = (e as GeolocationPositionError).code === 1;
+      }
+      const at = coords && { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy };
+      const kind = at && classify(distanceM(at.lat, at.lng, me.place.lat, me.place.lng), at.accuracy, me.place.radiusM);
+      if (!inside && kind !== "in") {
+        setNote(kind === "out" ? t.tooFar : kind === "unsure" ? t.vague : refused ? t.fixDenied : t.noFix);
+        return;
+      }
+      await api("POST", "/signals", { sentAt: Date.now(), signals: [{ at: Date.now(), kind: inside ? "out" : "in", ...at }] });
+      if (inside && (kind === null || kind === "out")) setNote(t.leftAway);
+      reload();
+    } catch (e) {
+      setNote(e instanceof ApiError && e.status === 409 ? t.phoneHasIt : t.sendFailed);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <Presence
-      state={seen} me={me}
-      title={seen === "finding" ? t.findingTitle : seen === "in" ? t.inTitle : t.outTitle}
-      body={seen === "finding" ? t.findingBody : seen === "in" ? t.inBody : t.outBody}
+      state={inside ? "in" : "out"} me={me}
+      title={inside ? t.tapInTitle : t.tapOutTitle}
+      body={inside ? t.tapInBody : t.tapOutBody}
     >
-      <p className="note">{t.webOnly}</p>
+      <button className="big" disabled={busy} onClick={() => void tap()}>
+        {busy ? t.checking : inside ? t.tapOut : t.tapIn}
+      </button>
+      {note && <p className="note" role="alert">{note}</p>}
     </Presence>
   );
 }
@@ -179,7 +184,7 @@ function Presence({ state, title, body, me, children }: {
         <section className="mine">
           <h2>{t.today}</h2>
           {me.today.map((s) => (
-            <p key={s.start}>{showTime(s.start, lang)} – {s.end === null ? t.now : showTime(s.end, lang)}</p>
+            <p key={s.start}>{showTime(s.start, lang)} – {s.end === null ? t.now : s.end === s.start ? "…" : showTime(s.end, lang)}</p>
           ))}
         </section>
       )}

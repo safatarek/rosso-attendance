@@ -263,6 +263,8 @@ ol.facts li::before {
   .ticks { height: 34px; align-items: end; font-size: 0.8rem; color: var(--steel); border-bottom: 1px solid var(--line); }
   .ticks div { grid-column: 2; position: relative; height: 24px; }
   .ticks span { position: absolute; white-space: nowrap; }
+  .ticks div { container-type: inline-size; }
+  @container (max-width: 320px) { .ticks span:nth-child(even) { display: none; } }
 }
 @media (max-width: 719px) {
   .top { gap: 18px; }

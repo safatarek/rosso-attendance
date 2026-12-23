@@ -70,6 +70,23 @@ describe("shifts from signals", () => {
   });
 });
 
+describe("tapped on the website", () => {
+  const tapIn = (at: string) => ({ at: t(at), kind: "in" as const, tap: true });
+
+  it("stays running through hours of silence, then counts to the tap out", () => {
+    const s = buildShifts([tapIn("10:00"), { at: t("18:00"), kind: "out", tap: true }], R);
+    expect(s).toMatchObject([{ start: t("10:00"), end: t("18:00"), reason: "left" }]);
+    expect(settle(buildShifts([tapIn("10:00")], R), R, t("17:00"))).toMatchObject([{ open: true, end: t("10:00") }]);
+  });
+
+  it("never tapping out counts nothing and is flagged, even when they tap next morning", () => {
+    const nextDay = t("10:00") + 86_400_000;
+    const s = buildShifts([tapIn("10:00"), { at: nextDay, kind: "in", tap: true }], R);
+    expect(s).toMatchObject([{ start: t("10:00"), end: t("10:00"), reason: "forgot" }, { start: nextDay, open: true }]);
+    expect(settle(buildShifts([tapIn("10:00")], R), R, nextDay)).toMatchObject([{ open: false, reason: "forgot" }]);
+  });
+});
+
 describe("corrections", () => {
   const day = () => settle(buildShifts([...beats("11:00", "18:00"), { at: t("18:00"), kind: "out" }], R), R, t("20:00"));
 

@@ -1,8 +1,9 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getPlatformProxy } from "wrangler";
 import worker from "../src/server/index";
 import { purge } from "../src/server/data";
+import { correctionsFor } from "../src/shared/shifts";
 import type { Env } from "../src/server/env";
 
 const ROSSO = { lat: 29.9714364, lng: 31.4853452, accuracy: 20 };
@@ -14,7 +15,7 @@ beforeAll(async () => {
   const proxy = await getPlatformProxy<Env>({ persist: false });
   env = { ...proxy.env, SETUP_KEY: "test-setup-key" };
   dispose = proxy.dispose;
-  const sql = readFileSync("migrations/0001_init.sql", "utf8").replace(/--.*$/gm, "");
+  const sql = readdirSync("migrations").sort().map((f) => readFileSync(`migrations/${f}`, "utf8")).join("\n").replace(/--.*$/gm, "");
   await env.DB.batch(sql.split(";").map((s) => s.trim()).filter(Boolean).map((s) => env.DB.prepare(s)));
 });
 afterAll(() => dispose());
@@ -118,6 +119,45 @@ describe("Rosso attendance API", () => {
     expect(await hoursOf(p.body.id)).toMatchObject({ here: true, total: 30 * MIN });
     await send(omar, [{ at: t - MIN, kind: "blocked", detail: "permission" }]);
     expect(await hoursOf(p.body.id)).toMatchObject({ here: false, total: 30 * MIN });
+  });
+
+  it("on the website, a tap checks in from the workshop only, and counts until they tap out", async () => {
+    const p = await call("POST", "/people", person({ name: "Sara" }), owner);
+    const sara = await join(p.body.code, false);
+    await call("POST", "/me", { consent: true }, sara);
+    const t = Date.now();
+    const status = async () => (await call("GET", "/me", undefined, sara)).body.status;
+
+    await send(sara, [inside(t - 200 * MIN, { lat: 29.99 })]);
+    expect(await status()).toBe("waiting");
+
+    // Hours go by with nothing heard, and she is still checked in.
+    await send(sara, [inside(t - 180 * MIN)]);
+    expect(await status()).toBe("in");
+    expect(await hoursOf(p.body.id)).toMatchObject({ here: true, total: 0 });
+
+    // A second tap from elsewhere (a stale tab) neither restarts nor ends the shift.
+    await send(sara, [inside(t - 90 * MIN, { lat: 29.99 })]);
+    await send(sara, [{ at: t - MIN, kind: "out", ...ROSSO }]);
+    expect(await status()).toBe("out");
+    expect(await hoursOf(p.body.id)).toMatchObject({ total: 179 * MIN });
+  });
+
+  it("does not count a 'leaving' tap made away from the workshop until a manager confirms it", async () => {
+    const p = await call("POST", "/people", person({ name: "Nour" }), owner);
+    const nour = await join(p.body.code, false);
+    await call("POST", "/me", { consent: true }, nour);
+    const t = Date.now();
+    await send(nour, [inside(t - 180 * MIN)]);
+    await send(nour, [{ at: t - MIN, kind: "out", ...ROSSO, lat: 29.99 }]);
+    const before = await hoursOf(p.body.id);
+    expect(before.total).toBe(0);
+    expect(before.shifts).toMatchObject([{ reason: "forgot", heardAgainAt: t - MIN }]);
+
+    const [s] = before.shifts;
+    const parts = correctionsFor(s, { start: s.start, end: t - 60 * MIN });
+    expect((await call("POST", "/corrections", { personId: p.body.id, reason: "Left at five", parts }, owner)).status).toBe(200);
+    expect(await hoursOf(p.body.id)).toMatchObject({ total: 120 * MIN });
   });
 
   it("corrects a phone whose clock is two hours wrong", async () => {

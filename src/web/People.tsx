@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { POWERS, STAFF_POWERS, type Power, type Role } from "../shared/access";
-import { api, type Me, type Person } from "./api";
+import { api, type Me, type Person, API_BASE } from "./api";
 import { Field, Problem, Sheet, useAction, useLoad } from "./ui";
 
 const ADMIN_START: Power[] = ["board.view", "people.manage", "hours.view", "hours.edit"];
@@ -149,13 +149,14 @@ function EditPerson({ me, person, onClose, onSaved }: { me: Me; person: Person |
 function ShowCode({ person, code, onClose }: NonNullable<Made> & { onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   const nice = `${code.slice(0, 4)} ${code.slice(4)}`;
-  const message = `أهلاً ${person.name}، ده كود تطبيق حضور روسو: ${nice}\nالكود بيشتغل مرة واحدة وصالح لمدة ٧ أيام.\n\nHi ${person.name}, your Rosso attendance code is ${nice}. It works once and lasts 7 days.`;
+  const link = API_BASE || location.origin;
+  const message = `أهلاً ${person.name}، ده كود حضور روسو: ${nice}\nافتح ${link} وضيفه على الشاشة الرئيسية، وبعدين افتحه من الأيقونة واكتب الكود. الكود بيشتغل مرة واحدة وصالح لمدة ٧ أيام.\n\nHi ${person.name}, your Rosso attendance code is ${nice}. Open ${link}, add it to your home screen, then open it from the icon and type the code. It works once and lasts 7 days.`;
   // Egyptian mobiles are written 01…, and WhatsApp needs them as 201….
   const digits = person.phone.replace(/\D/g, "").replace(/^00/, "").replace(/^0(?=1\d{9}$)/, "20");
   return (
     <Sheet title={`${person.name}'s code`} onClose={onClose}>
       <p className="code" dir="ltr">{nice}</p>
-      <p>{person.name} types this into the Rosso app once. It lasts 7 days and is shown only now. You can always make a new one.</p>
+      <p>{person.name} types this into Rosso once. It lasts 7 days and is shown only now. You can always make a new one.</p>
       <div className="actions">
         <a className="button primary" target="_blank" rel="noreferrer" href={`https://wa.me/${digits}?text=${encodeURIComponent(message)}`}>Send on WhatsApp</a>
         <button onClick={() => void navigator.clipboard.writeText(message).then(() => setCopied(true))}>{copied ? "Copied" : "Copy message"}</button>

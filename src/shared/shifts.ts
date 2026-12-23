@@ -1,10 +1,12 @@
 import type { Kind } from "./geo";
+import { TIME_ZONE } from "./settings";
 
 const MIN = 60_000;
 
-export type Signal = { at: number; kind: Kind };
-export type Rules = { graceMin: number; silenceMin: number; minStayMin: number };
-export type EndReason = "left" | "silent" | "corrected" | null;
+/** `tap`: someone pressed a button on the website. `away`: they pressed "leaving" somewhere else. */
+export type Signal = { at: number; kind: Kind; tap?: boolean; away?: boolean };
+export type Rules = { graceMin: number; silenceMin: number; minStayMin: number; dayStartHour?: number };
+export type EndReason = "left" | "silent" | "forgot" | "corrected" | null;
 
 export type Shift = {
   start: number;
@@ -15,7 +17,12 @@ export type Shift = {
   /** When a silent phone was next heard from. The time between end and this is not counted. */
   heardAgainAt: number | null;
   corrected: boolean;
+  tap?: boolean;
 };
+
+/** When the work day that `at` belongs to is over. */
+export const dayEnd = (at: number, dayStartHour = 4) =>
+  instantOf(addDays(workDayOf(at, TIME_ZONE, dayStartHour), 1), dayStartHour * 60, TIME_ZONE);
 
 export type Adjustment = { kind: "add" | "remove"; from: number; to: number };
 
@@ -33,17 +40,20 @@ export function buildShifts(signals: Signal[], rules: Rules): Shift[] {
     done.push({ ...s, open: false, reason, heardAgainAt });
     cur = null;
   };
-  const start = (at: number): Shift => ({
-    start: at, end: at, open: true, reason: null, heardAgainAt: null, corrected: false,
+  const start = (at: number, tap = false): Shift => ({
+    start: at, end: at, open: true, reason: null, heardAgainAt: null, corrected: false, ...(tap ? { tap } : {}),
   });
 
   const order = { in: 0, unsure: 1, blocked: 1, out: 2 };
   const sorted = [...signals].sort((a, b) => a.at - b.at || order[a.kind] - order[b.kind]);
 
   for (const s of sorted) {
+    // Tapped in and never tapped out: nobody knows when they left, so no hours are invented.
+    if (cur && (cur as Shift).tap && s.at >= dayEnd((cur as Shift).start, rules.dayStartHour)) close(cur, "forgot");
     if (s.kind === "in") {
       if (cur) {
         const c: Shift = cur;
+        if (c.tap) continue;
         if (s.at - c.end <= silence) c.end = s.at;
         else {
           close(c, "silent", s.at);
@@ -55,10 +65,12 @@ export function buildShifts(signals: Signal[], rules: Rules): Shift[] {
       if (last && last.reason === "left" && s.at - last.end <= grace) {
         done.pop();
         cur = { ...last, end: s.at, open: true, reason: null };
-      } else cur = start(s.at);
+      } else cur = start(s.at, s.tap);
     } else if (s.kind === "out" && cur) {
       const c: Shift = cur;
-      if (s.at - c.end <= silence) close({ ...c, end: s.at }, "left");
+      // A "leaving" tap from somewhere else does not say when they left. A manager decides.
+      if (c.tap && s.away) close(c, "forgot", s.at);
+      else if (c.tap || s.at - c.end <= silence) close({ ...c, end: s.at }, "left");
       else close(c, "silent", s.at);
     }
   }
@@ -73,10 +85,12 @@ export function buildShifts(signals: Signal[], rules: Rules): Shift[] {
 export function settle(shifts: Shift[], rules: Rules, now: number): Shift[] {
   return shifts
     .map((s): Shift => {
-      if (!s.open || now - s.end <= rules.silenceMin * MIN) return s;
+      if (!s.open) return s;
+      if (s.tap) return now < dayEnd(s.start, rules.dayStartHour) ? s : { ...s, open: false, reason: "forgot" };
+      if (now - s.end <= rules.silenceMin * MIN) return s;
       return { ...s, open: false, reason: "silent" };
     })
-    .filter((s) => s.open || s.reason === "silent" || s.end - s.start >= rules.minStayMin * MIN);
+    .filter((s) => s.open || s.reason === "silent" || s.reason === "forgot" || s.end - s.start >= rules.minStayMin * MIN);
 }
 
 /** Lays an owner's or admin's corrections over the automatic record, oldest first. */
@@ -179,12 +193,13 @@ export function perDay(shifts: Shift[], tz: string, dayStartHour: number): Map<s
 
 /** The corrections that turn one shift into another, touching only the time that differs. */
 export function correctionsFor(was: { start: number; end: number }, now: { start: number; end: number }): Adjustment[] {
+  const real = (parts: Adjustment[]) => parts.filter((p) => p.to > p.from); // a shift can be empty
   if (now.end <= was.start || now.start >= was.end)
-    return [{ kind: "remove", from: was.start, to: was.end }, { kind: "add", from: now.start, to: now.end }];
+    return real([{ kind: "remove", from: was.start, to: was.end }, { kind: "add", from: now.start, to: now.end }]);
   const parts: Adjustment[] = [];
   if (now.start < was.start) parts.push({ kind: "add", from: now.start, to: was.start });
   if (now.start > was.start) parts.push({ kind: "remove", from: was.start, to: now.start });
   if (now.end > was.end) parts.push({ kind: "add", from: was.end, to: now.end });
   if (now.end < was.end) parts.push({ kind: "remove", from: now.end, to: was.end });
-  return parts;
+  return real(parts);
 }

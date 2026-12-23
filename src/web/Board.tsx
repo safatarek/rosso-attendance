@@ -70,8 +70,8 @@ export function BoardPage({ goPeople }: { goPeople: (() => void) | null }) {
                   <div className="strip">
                     {(p.shifts ?? []).map((s) => (
                       <i
-                        key={s.start} className={s.open ? "open" : s.reason === "silent" ? "cut" : ""}
-                        style={{ insetInlineStart: at(s.start), insetInlineEnd: `calc(100% - ${at(s.end)})` }}
+                        key={s.start} className={s.open ? "open" : s.reason === "silent" || s.reason === "forgot" ? "cut" : ""}
+                        style={{ insetInlineStart: at(s.start), insetInlineEnd: `calc(100% - ${at(s.open && s.tap ? now : s.end)})` }}
                         title={`${showTime(s.start)} – ${s.open ? "now" : showTime(s.end)}`}
                       />
                     ))}

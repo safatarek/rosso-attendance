@@ -1,32 +1,33 @@
 # Rosso attendance
 
-Knows who is at the Rosso workshop, from the phone in their pocket. Nobody presses anything: a phone
-that enters the bubble around the workshop checks its owner in, and one that leaves checks them out.
+Knows who is at the Rosso workshop and for how long. It is a website: everyone uses the same address,
+and can add it to their home screen so it opens like an app.
 
-- **Staff** install the app, type a code once, allow location once. They see "You're at Rosso" or "You're not at Rosso".
-- **Owners and admins** use the website: who is in now, hours, people, the bubble, the rules, the history.
+- **Staff** open the link, type a code once, and tap **I'm here** when they arrive and **I'm leaving** when they go.
+- **Owners and admins** see who is in now, hours, people, the bubble, the rules, the history.
 - **Hours** go to owners, and to admins an owner has allowed. Staff can never be given them.
 
-## Why it is an app and not only a website
-
-A website, even one added to the home screen, gets no location once it is closed. That is true on both
-iPhone and Android. So staff phones need the installed app. The website still works on any phone for
-owners and admins, and as a stopgap for staff while it is open on screen.
-
-## How it decides
+## How the website decides
 
 | Situation | What happens |
 |---|---|
-| Phone is inside the bubble | Checked in. It reports every 5 minutes while there. |
-| Phone is outside for 30 seconds | Checked out, at the moment it crossed the edge. |
-| Back within 10 minutes | Same shift, the short trip counts as work. |
-| Visit under 3 minutes | Ignored as passing by. |
-| No internet | The phone keeps its record and sends it later, with the real times. Up to 7 days. |
-| Phone goes quiet for over 60 minutes | Hours stop at its last report and the shift is marked for review. |
-| Location turned off, or only approximate | Shown as "Location off". Nothing more is counted. |
+| "I'm here" tapped inside the bubble | Checked in. |
+| "I'm here" tapped anywhere else | Refused. |
+| "I'm leaving" tapped at the workshop | Checked out, and the hours count. |
+| "I'm leaving" tapped away, or with no location | Nothing counted until an owner or admin confirms the time. |
+| Never tapped "I'm leaving" | Nothing counted. Marked for review when the work day ends. |
 | A wrong record | An owner or admin corrects it with a reason. The original stays, and it can be undone. |
 
-The minutes above are the starting values. Change them in **Rules**. Move or resize the bubble in **Bubble**.
+A website gets no location once it is closed, on iPhone or Android, so it cannot check people in by itself.
+Some phones (iPhones especially) may ask to allow location again from time to time.
+
+## The optional staff apps
+
+`ios/` and `android/` hold installable apps that check staff in and out on their own, with location
+allowed once. They are not needed for the website. While someone is at work they report every 5
+minutes; if one goes quiet for over 60 minutes the hours stop at its last report.
+
+The minutes are starting values; change them in **Rules**. Move or resize the bubble in **Bubble**.
 
 ## What is stored
 
@@ -36,6 +37,7 @@ shifts and corrections stay.
 
 ## Limits worth knowing
 
+- A tap checks where the phone says it is. Someone who fakes their phone's location can fake a tap.
 - It measures the **phone**. A phone left at the workshop counts as its owner being there.
 - **iPhone:** if someone swipes the app closed, iOS may or may not start it again at the bubble. Leave it alone in the background.
 - **Android:** some makes (Xiaomi, Oppo, Huawei and others) close apps to save battery. The app asks to be left running; say yes. Where Google's own location service is missing or off, the app stays on all day and uses more battery.

@@ -28,7 +28,7 @@ function period(span: Span, back: number): { from: string; to: string; label: st
   };
 }
 
-const needsReview = (p: HoursPerson) => p.shifts.filter((s) => s.reason === "silent").length;
+const needsReview = (p: HoursPerson) => p.shifts.filter((s) => s.reason === "silent" || s.reason === "forgot").length;
 
 export function HoursPage({ canEdit, meId, isOwner }: { canEdit: boolean; meId: string; isOwner: boolean }) {
   const [span, setSpan] = useState<Span>("week");
@@ -111,9 +111,22 @@ function PersonHours({ person, label, canEdit, onClose, onChanged }: {
               <p>
                 {showTime(s.start)} – {s.open && person.here ? "now" : showTime(s.end)}
                 {s.open && !person.here && " (no signal since)"}
+                {s.reason === "forgot" && " (no leaving time)"}
                 {s.corrected && <span className="tag">Corrected</span>}
               </p>
               {canEdit && <button className="quiet" onClick={() => edit(s)}>Edit</button>}
+              {s.reason === "forgot" && (
+                <div className="gap">
+                  <p>
+                    {s.heardAgainAt
+                      ? `Tapped "leaving" at ${showTime(s.heardAgainAt)}, but their phone didn't show them at Rosso. Nothing is counted until you confirm it.`
+                      : "Didn't tap \"leaving\". Nothing is counted until you add the time."}
+                  </p>
+                  {canEdit && s.heardAgainAt && s.heardAgainAt - s.end < 16 * 3_600_000 && (
+                    <button onClick={() => edit(s, s.heardAgainAt!)}>Count up to {showTime(s.heardAgainAt)}</button>
+                  )}
+                </div>
+              )}
               {s.reason === "silent" && (
                 <div className="gap">
                   <p>
@@ -191,7 +204,7 @@ function EditShift({ person, draft, onClose, onSaved }: { person: HoursPerson; d
         <Problem>{error}</Problem>
         <div className="actions">
           <button className="primary" disabled={busy}>Save correction</button>
-          {was && <button type="button" className="danger" disabled={busy} onClick={() => void save(true)}>Remove this shift</button>}
+          {was && was.end > was.start && <button type="button" className="danger" disabled={busy} onClick={() => void save(true)}>Remove this shift</button>}
         </div>
       </form>
     </Sheet>
@@ -207,7 +220,7 @@ function download(h: Hours) {
       rows.push([
         p.name, p.title, s.day, toField(s.start).replace("T", " "), s.open && p.here ? "still at work" : toField(s.end).replace("T", " "),
         ((s.end - s.start) / 3_600_000).toFixed(2),
-        [s.corrected && "corrected", (s.reason === "silent" || (s.open && !p.here)) && "phone went quiet"].filter(Boolean).join(", "),
+        [s.corrected && "corrected", (s.reason === "silent" || (s.open && !p.here)) && "phone went quiet", s.reason === "forgot" && "no leaving time"].filter(Boolean).join(", "),
       ]);
   const url = URL.createObjectURL(new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }));
   const a = Object.assign(document.createElement("a"), { href: url, download: `rosso-hours-${h.from}-to-${h.to}.csv` });

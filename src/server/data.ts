@@ -1,7 +1,7 @@
 import { effective, type Actor } from "../shared/access";
 import { classify, distanceM, type Kind, type Place } from "../shared/geo";
 import { DEFAULTS, type SettingKey, type Settings } from "../shared/settings";
-import { applyAdjustments, buildShifts, settle, type EndReason, type Shift } from "../shared/shifts";
+import { applyAdjustments, buildShifts, dayEnd, settle, type EndReason, type Shift } from "../shared/shifts";
 import type { Env, PersonRow } from "./env";
 import { newId } from "./security";
 
@@ -45,15 +45,22 @@ export async function recordSignals(
     const at = Math.min(Math.round(s.at + skew), now);
     if (at < now - LATE_LIMIT) return [];
     let kind = s.kind;
+    let detail = s.detail ?? null;
     let distance: number | null = null;
     if (kind === "in") {
       // The phone's word is not enough: "inside" must come with a position that is inside.
       if (s.lat === undefined || s.lng === undefined || s.accuracy === undefined) return [];
       distance = Math.round(distanceM(s.lat, s.lng, place.lat, place.lng));
       kind = classify(distance, s.accuracy, place.radiusM);
+      // A tap from the wrong place is refused outright, so it cannot end a shift either.
+      if (kind !== "in" && source === "web") return [];
       if (kind !== "in") distance = null;
+    } else if (kind === "out" && source === "web") {
+      const here = s.lat !== undefined && s.lng !== undefined && s.accuracy !== undefined
+        && classify(distanceM(s.lat, s.lng, place.lat, place.lng), s.accuracy, place.radiusM) !== "out";
+      detail = here ? null : "away";
     }
-    return [{ at, kind, distance, accuracy: kind === "out" ? null : Math.round(s.accuracy ?? 0) || null, battery: s.battery ?? null, detail: s.detail ?? null }];
+    return [{ at, kind, distance, accuracy: kind === "out" ? null : Math.round(s.accuracy ?? 0) || null, battery: s.battery ?? null, detail }];
   });
   if (rows.length === 0) return;
 
@@ -80,14 +87,15 @@ async function recalculate(env: Env, personId: string, changedAt: number, settin
       `SELECT start_at AS s FROM shifts WHERE person_id = ?1 AND start_at <= ?2 AND (open = 1 OR end_at >= ?3)
        ORDER BY start_at DESC LIMIT 1`,
     ).bind(personId, changedAt, changedAt - reach).first<{ s: number }>())?.s ?? changedAt;
-  const { results } = await env.DB.prepare("SELECT at, kind FROM signals WHERE person_id = ? AND at >= ? ORDER BY at")
-    .bind(personId, from).all<{ at: number; kind: Kind }>();
-  const shifts = buildShifts(results, settings);
+  const { results } = await env.DB.prepare("SELECT at, kind, source, detail FROM signals WHERE person_id = ? AND at >= ? ORDER BY at")
+    .bind(personId, from).all<{ at: number; kind: Kind; source: string; detail: string | null }>();
+  const shifts = buildShifts(
+    results.map((r) => ({ at: r.at, kind: r.kind, tap: r.source === "web", away: r.detail === "away" })), settings);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM shifts WHERE person_id = ? AND start_at >= ?").bind(personId, from),
     ...shifts.map((s) =>
-      env.DB.prepare("INSERT INTO shifts (person_id, start_at, end_at, open, reason, heard_again_at) VALUES (?,?,?,?,?,?)")
-        .bind(personId, s.start, s.end, s.open ? 1 : 0, s.reason, s.heardAgainAt)),
+      env.DB.prepare("INSERT INTO shifts (person_id, start_at, end_at, open, reason, heard_again_at, tap) VALUES (?,?,?,?,?,?,?)")
+        .bind(personId, s.start, s.end, s.open ? 1 : 0, s.reason, s.heardAgainAt, s.tap ? 1 : 0)),
   ]);
 }
 
@@ -119,7 +127,7 @@ export async function shiftsBetween(env: Env, from: number, to: number, personId
   for (const r of s!.results)
     slot(r.person_id).shifts.push({
       start: r.start_at, end: r.end_at, open: r.open === 1, reason: r.reason as EndReason,
-      heardAgainAt: r.heard_again_at, corrected: false,
+      heardAgainAt: r.heard_again_at, corrected: false, tap: r.tap === 1,
     });
   for (const r of a!.results as AdjustmentRow[]) slot(r.person_id).adjustments.push(r);
   for (const p of out.values()) {
@@ -135,10 +143,12 @@ export async function shiftsBetween(env: Env, from: number, to: number, personId
 export type Status = "in" | "out" | "silent" | "blocked" | "waiting";
 
 /** Where someone stands right now, in the words the board uses. */
-export function statusOf(p: PersonRow, open: { end_at: number } | undefined, settings: Settings, now: number): Status {
+export type OpenShift = { start_at: number; end_at: number; tap: number };
+export function statusOf(p: PersonRow, open: OpenShift | undefined, settings: Settings, now: number): Status {
   if (p.last_at === null) return "waiting";
   if (p.last_kind === "blocked") return "blocked";
   if (!open) return "out";
+  if (open.tap) return now < dayEnd(open.start_at, settings.dayStartHour) ? "in" : "out";
   // Three missed reports in a row is a phone in trouble, not a slow network.
   return now - open.end_at <= Math.max(3 * settings.heartbeatMin, 15) * 60_000 ? "in" : "silent";
 }

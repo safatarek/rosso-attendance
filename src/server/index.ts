@@ -7,7 +7,7 @@ import { parsePosition, type Kind } from "../shared/geo";
 import { SETTING_FIELDS, TIME_ZONE, type SettingKey } from "../shared/settings";
 import { addDays, instantOf, perDay, workDayOf } from "../shared/shifts";
 import {
-  audit, getPlace, getSettings, purge, recordSignals, shiftsBetween, statusOf, toActor, type RawSignal,
+  audit, getPlace, getSettings, purge, recordSignals, shiftsBetween, statusOf, toActor, type OpenShift, type RawSignal,
 } from "./data";
 import type { App, Env, PersonRow } from "./env";
 import {
@@ -169,7 +169,7 @@ app.post("/logout", async (c) => {
 });
 
 const openShift = (env: Env, id: string) =>
-  env.DB.prepare("SELECT end_at FROM shifts WHERE person_id = ? AND open = 1").bind(id).first<{ end_at: number }>();
+  env.DB.prepare("SELECT start_at, end_at, tap FROM shifts WHERE person_id = ? AND open = 1").bind(id).first<OpenShift>();
 
 app.get("/me", async (c) => {
   const p = c.get("person");
@@ -254,7 +254,7 @@ app.get("/board", async (c) => {
   const [settings, people, open, place] = await Promise.all([
     getSettings(c.env),
     c.env.DB.prepare("SELECT * FROM people WHERE active = 1 AND tracked = 1 ORDER BY name COLLATE NOCASE").all<PersonRow>(),
-    c.env.DB.prepare("SELECT person_id, end_at FROM shifts WHERE open = 1").all<{ person_id: string; end_at: number }>(),
+    c.env.DB.prepare("SELECT person_id, start_at, end_at, tap FROM shifts WHERE open = 1").all<OpenShift & { person_id: string }>(),
     getPlace(c.env),
   ]);
   const openBy = new Map(open.results.map((o) => [o.person_id, o]));
@@ -298,7 +298,7 @@ app.get("/hours", async (c) => {
         return {
           id: p.id, name: p.name, title: p.title, days,
           // An unfinished shift whose phone is quiet or has location off is not "until now".
-          here: running !== undefined && statusOf(p, { end_at: running.end }, s, Date.now()) === "in",
+          here: running !== undefined && statusOf(p, { start_at: running.start, end_at: running.end, tap: running.tap ? 1 : 0 }, s, Date.now()) === "in",
           total: Object.values(days).reduce((a, b) => a + b, 0),
           shifts: x.shifts.map((q) => ({ ...q, day: workDayOf(Math.max(q.start, lo), TIME_ZONE, s.dayStartHour) })),
           corrections: groupCorrections(x.adjustments),

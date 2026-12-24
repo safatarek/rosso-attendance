@@ -12,7 +12,7 @@
   },
   "d1_databases": [
     // database_id is filled in when the real database is created (docs/LAUNCH.md).
-    { "binding": "DB", "database_name": "rosso", "database_id": "local", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "rosso", "database_id": "86361e51-a90a-4f57-b0df-8e5b3e523a7b", "migrations_dir": "migrations" }
   ],
   "triggers": { "crons": ["15 1 * * *"] },
   "observability": { "enabled": true }
